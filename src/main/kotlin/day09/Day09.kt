@@ -2,7 +2,30 @@ package day09
 
 import common.runDay
 
+private class UnionFind(size: Int) {
+    private val parent = IntArray(size) { it }
+    val rank = IntArray(size) { 1 }
+
+    fun find(cell: Int): Int {
+        var root = cell
+        while (parent[root] != root) {
+            parent[root] = parent[parent[root]]
+            root = parent[root]
+        }
+        return root
+    }
+
+    fun union(a: Int, b: Int) {
+        val larger = if (rank[a] >= rank[b]) a else b
+        val smaller = if (larger == a) b else a
+        parent[smaller] = larger
+        rank[larger] += rank[smaller]
+    }
+}
+
 data class Point(val row: Int, val col: Int)
+
+private data class Edge(val from: Int, val to: Int, val dir: Dir)
 
 enum class Dir {
     LEFT,
@@ -80,7 +103,7 @@ class Board(val grid: ArrayList<ArrayList<Cell>>) {
         grid[p.row][p.col] = cell
     }
 
-    private fun inside(p: Point) = p.row >= 0 && p.col >= 0 && p.row < rows && p.col < cols
+    fun inside(p: Point) = p.row >= 0 && p.col >= 0 && p.row < rows && p.col < cols
 
     override fun toString(): String {
         return grid.joinToString("\n") { line ->
@@ -100,52 +123,37 @@ fun parse(input: String): Board {
 
 fun iterateBoard(board: Board) {
     var changed = 0
-    var iteration = 0
     do {
-        println("Iteration #$iteration")
-        println(board)
-
         changed = 0
+        (0 until board.rows * board.cols).forEach {
+            val p = Point(it / board.cols, it % board.cols)
+            val cell = board.at(p)
 
-        for (i in 0 until board.rows) {
-            for (j in 0 until board.cols) {
-                val p = Point(i, j)
-                val cell = board.at(p)
+            if (cell != Cell.DAMAGED) {
+                continue
+            }
 
-                if (cell != Cell.DAMAGED) {
-                    continue
-                }
-
-                val dirs = board.vacantDirections(p)
-                if (dirs.size == 2) {
-                    Cell.fromDirs(dirs)?.let { restoredCell ->
-                        board.set(p, restoredCell)
-                        changed++
-                    }
+            val dirs = board.vacantDirections(p)
+            if (dirs.size == 2) {
+                Cell.fromDirs(dirs)?.let { restoredCell ->
+                    board.set(p, restoredCell)
+                    changed++
                 }
             }
+
         }
-
-        iteration++
     } while (changed > 0)
-
-    println("Finished!")
-    println(board)
 }
 
 fun calculate(board: Board): Long {
-    var total = 0L
-    for (i in 0 until board.rows) {
-        for (j in 0 until board.cols) {
-            val p = Point(i, j)
-            val ttp = board.at(p).ttp
-            if (ttp < 0) {
-                continue
-            }
-            total += ttp * (1 + i + 1000 * j)
-        }
+    return (0 until board.rows * board.cols).sumOf {
+        val i = it / board.cols
+        val j = it % board.cols
+        val p = Point(i, j)
+        board.at(p).ttp.takeIf { it > 0 }?.let {
+            it * (1 + i + 1000 * j)
+        } ?: 0
     }
-    return total
 }
 
 
@@ -155,8 +163,103 @@ fun solve(input: String): Any {
     return calculate(board)
 }
 
-fun solve_followup(input: String): Any {
-    return 0
+fun solve_followup(input: String): Long {
+    val board = parse(input)
+    val n = board.rows * board.cols
+    val traceIndices = (0 until n).filter {
+        val p = Point(it / board.cols, it % board.cols)
+        board.at(p) != Cell.OBSTRUCTION
+    }
+    val shapes = Cell.entries.filter { it.openTo.size == 2 }
+    val possibleCells = Array(n) { mutableListOf<Cell>() }
+    val edges = mutableListOf<Edge>()
+
+    for (traceIdx in traceIndices) {
+        val p = Point(traceIdx / board.cols, traceIdx % board.cols)
+        val cell = board.at(p)
+        val available = Dir.entries.filter { dir ->
+            val neighbor = dir.step(p)
+            board.inside(neighbor) && board.at(neighbor) != Cell.OBSTRUCTION
+        }
+        val candidates = if (cell == Cell.DAMAGED) shapes else listOf(cell)
+        possibleCells[traceIdx].addAll(candidates.filter {
+            available.containsAll(it.openTo)
+        })
+        check(possibleCells[traceIdx].isNotEmpty()) { "No valid shapes at $p" }
+
+        for (dir in available) {
+            if (dir == Dir.RIGHT || dir == Dir.DOWN) {
+                val neighbor = dir.step(p)
+                edges.add(Edge(traceIdx, neighbor.row * board.cols + neighbor.col, dir))
+            }
+        }
+    }
+
+    fun restrict(cell: Int, dir: Dir, open: Boolean): Boolean {
+        val candidates = possibleCells[cell]
+        val changed = candidates.removeAll { it.isOpenTo(dir) != open }
+        check(candidates.isNotEmpty()) {
+            "No valid shapes at ${Point(cell / board.cols, cell % board.cols)}"
+        }
+        return changed
+    }
+
+    val uf = UnionFind(n)
+    val processedForced = mutableSetOf<Edge>()
+    var closedLoop = false
+    var removedEdge: Boolean
+    do {
+        var narrowed: Boolean
+        do {
+            narrowed = false
+            for ((from, to, dir) in edges) {
+                val reverse = dir.reverse()
+                val fromOpen = possibleCells[from].first().isOpenTo(dir)
+                if (possibleCells[from].all { it.isOpenTo(dir) == fromOpen } && restrict(to, reverse, fromOpen)) {
+                    narrowed = true
+                }
+                val toOpen = possibleCells[to].first().isOpenTo(reverse)
+                if (possibleCells[to].all { it.isOpenTo(reverse) == toOpen } && restrict(from, dir, toOpen)) {
+                    narrowed = true
+                }
+            }
+        } while (narrowed)
+
+        for (edge in edges) {
+            if (!possibleCells[edge.from].all { it.isOpenTo(edge.dir) } || !processedForced.add(edge)) continue
+            val a = uf.find(edge.from)
+            val b = uf.find(edge.to)
+            if (a == b) {
+                check(uf.rank[a] == traceIndices.size) { "Forced edge closes a premature loop: $edge" }
+                closedLoop = true
+            } else {
+                uf.union(a, b)
+            }
+        }
+
+        removedEdge = false
+        for ((from, to, dir) in edges) {
+            val candidates = possibleCells[from]
+            if (candidates.none { it.isOpenTo(dir) } || candidates.all { it.isOpenTo(dir) }) {
+                continue
+            }
+            val root = uf.find(from)
+            if (root == uf.find(to) && uf.rank[root] < traceIndices.size) {
+                restrict(from, dir, false)
+                restrict(to, dir.reverse(), false)
+                removedEdge = true
+            }
+        }
+    } while (removedEdge)
+
+    val unresolved = traceIndices.count { possibleCells[it].size > 1 }
+    check(unresolved == 0) { "Propagation stalled with $unresolved unresolved traces" }
+    check(closedLoop) { "The repaired board must form one closed loop" }
+    for (cell in traceIndices) {
+        val point = Point(cell / board.cols, cell % board.cols)
+        if (board.at(point) == Cell.DAMAGED) board.set(point, possibleCells[cell].single())
+    }
+    return calculate(board)
 }
 
 fun main() = runDay(9, ::solve, ::solve_followup)
