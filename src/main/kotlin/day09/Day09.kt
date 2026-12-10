@@ -23,11 +23,11 @@ private class UnionFind(size: Int) {
     }
 }
 
-data class Point(val row: Int, val col: Int)
+private data class Point(val row: Int, val col: Int)
 
 private data class Edge(val from: Int, val to: Int, val dir: Dir)
 
-enum class Dir {
+private enum class Dir {
     LEFT,
     RIGHT,
     UP,
@@ -48,7 +48,7 @@ enum class Dir {
     }
 }
 
-enum class Cell(val ch: Char, val openTo: Set<Dir>, val ttp: Long) {
+private enum class Cell(val ch: Char, val openTo: Set<Dir>, val ttp: Long) {
     OBSTRUCTION('#', setOf(), -1L),
     DAMAGED('.', Dir.entries.toSet(), -1L),
     VERTICAL('|', setOf(Dir.DOWN, Dir.UP), 2L),
@@ -65,7 +65,7 @@ enum class Cell(val ch: Char, val openTo: Set<Dir>, val ttp: Long) {
     }
 }
 
-class Board(val grid: ArrayList<ArrayList<Cell>>) {
+private class Board(val grid: ArrayList<ArrayList<Cell>>) {
     val rows = grid.size
     val cols = grid[0].size
 
@@ -112,7 +112,7 @@ class Board(val grid: ArrayList<ArrayList<Cell>>) {
     }
 }
 
-fun parse(input: String): Board {
+private fun parse(input: String): Board {
     val grid = ArrayList(input.lines().map { line ->
         ArrayList(line.map { ch ->
             Cell.entries.first { it.ch == ch }
@@ -121,7 +121,7 @@ fun parse(input: String): Board {
     return Board(grid)
 }
 
-fun iterateBoard(board: Board) {
+private fun iterateBoard(board: Board) {
     var changed = 0
     do {
         changed = 0
@@ -145,7 +145,7 @@ fun iterateBoard(board: Board) {
     } while (changed > 0)
 }
 
-fun calculate(board: Board): Long {
+private fun calculate(board: Board): Long {
     return (0 until board.rows * board.cols).sumOf {
         val i = it / board.cols
         val j = it % board.cols
